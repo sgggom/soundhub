@@ -552,6 +552,36 @@
     font-variant-numeric:tabular-nums;
     color:var(--text-2);
   }
+  .sound-note{
+    display:grid;
+    grid-template-columns:auto minmax(0, 1fr);
+    gap:4px 8px;
+    align-items:start;
+    margin-top:8px;
+    font-size:12px;
+    color:var(--text-2);
+  }
+  .sound-note label{padding-top:5px}
+  .sound-note textarea{
+    width:100%;
+    min-height:28px;
+    padding:4px 7px;
+    border:1px solid var(--border-strong);
+    border-radius:6px;
+    background:var(--surface);
+    color:var(--text);
+    font:inherit;
+    resize:vertical;
+  }
+  .sound-note textarea:focus-visible{
+    outline:2px solid var(--ref);
+    outline-offset:1px;
+  }
+  .note-save-error{
+    grid-column:2;
+    margin:0;
+    color:var(--danger);
+  }
 
   /* 列 2：双轨波形 */
   .tracks{
@@ -6170,6 +6200,8 @@
   ]));
   const comparisons = new Map();
   const comparisonMessages = new Map();
+  const projectPath = location.pathname.replace(/index\.html$/, '');
+  const unsavedNotes = new Map();
   const audioExtensions = /\.(aac|aif|aiff|caf|flac|m4a|mp3|mp4|oga|ogg|opus|wav|wave|webm|wma)$/i;
   const audioSizeLimit = 100 * 1024 * 1024;
   let restoring = true;
@@ -6179,9 +6211,8 @@
   const saveStatus = document.getElementById('save-status');
 
   function openComparisonDB() {
-    const project = location.pathname.replace(/index\.html$/, '');
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open('soundhub-comparisons:' + project, 1);
+      const request = indexedDB.open('soundhub-comparisons:' + projectPath, 1);
       request.onupgradeneeded = () => request.result.createObjectStore('clips', { keyPath: 'clip' });
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -6796,6 +6827,7 @@
   q.addEventListener('input', () => { query = q.value.trim().toLowerCase(); render(); });
   document.getElementById('stop-all').addEventListener('click', stop);
   document.addEventListener('keydown', e => {
+    if (e.target.closest?.('.sound-note textarea')) return;
     if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); }
     if (e.key === 'Escape') {
       if (document.activeElement === q) {
@@ -6851,11 +6883,40 @@
     return hay.includes(query);
   }
 
+  function bindNote(card, clip) {
+    const field = card.querySelector('.sound-note textarea');
+    const error = card.querySelector('.note-save-error');
+    const key = `soundhub-note:${projectPath}:${clip}`;
+    if (unsavedNotes.has(key)) {
+      field.value = unsavedNotes.get(key);
+      error.hidden = false;
+    } else {
+      try {
+        field.value = localStorage.getItem(key) ?? '';
+      } catch {
+        // 存储不可用时仍可编辑，尝试保存后再提示。
+      }
+    }
+
+    field.addEventListener('input', () => {
+      try {
+        if (field.value) localStorage.setItem(key, field.value);
+        else localStorage.removeItem(key);
+        unsavedNotes.delete(key);
+        error.hidden = true;
+      } catch {
+        unsavedNotes.set(key, field.value);
+        error.hidden = false;
+      }
+    });
+  }
+
   function createSoundCard(it) {
     const card = document.createElement('article');
     card.className = 'sound';
     card.dataset.clip = it.clip;
     const historyId = `history-${++cardIdCounter}`;
+    const noteId = `note-${cardIdCounter}`;
     const waveWidth = it.isBgm ? 600 : 240;
 
     card.innerHTML = `
@@ -6868,6 +6929,11 @@
         <div class="sound-sub">
           <span class="st" title="${it.soundTypes.join(' · ')}">${it.soundTypes.join(' · ')}</span>
           <span class="dur">${formatDur(it.dur)}</span>
+        </div>
+        <div class="sound-note">
+          <label for="${noteId}">备注</label>
+          <textarea id="${noteId}" rows="1" aria-describedby="${noteId}-error"></textarea>
+          <p class="note-save-error" id="${noteId}-error" role="status" hidden>备注未能保存，刷新后会丢失。</p>
         </div>
       </div>
 
@@ -6911,6 +6977,8 @@
         <ol></ol>
       </div>
       <p class="comparison-message" role="status" hidden></p>`;
+
+    bindNote(card, it.clip);
 
     // 原声播放
     const refBtn = card.querySelector('.play-ref');
