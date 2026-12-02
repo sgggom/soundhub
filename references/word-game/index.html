@@ -552,17 +552,18 @@
     font-variant-numeric:tabular-nums;
     color:var(--text-2);
   }
-  .sound-note{
+  .comparison-note{
     display:grid;
     grid-template-columns:auto minmax(0, 1fr);
     gap:4px 8px;
     align-items:start;
-    margin-top:8px;
     font-size:12px;
     color:var(--text-2);
   }
-  .sound-note label{padding-top:5px}
-  .sound-note textarea{
+  .comparison-note-slot{grid-column:1 / -1}
+  .comparison-version .comparison-note{flex:1 0 100%}
+  .comparison-note > span:first-child{padding-top:5px}
+  .comparison-note textarea{
     width:100%;
     min-height:28px;
     padding:4px 7px;
@@ -573,7 +574,7 @@
     font:inherit;
     resize:vertical;
   }
-  .sound-note textarea:focus-visible{
+  .comparison-note textarea:focus-visible{
     outline:2px solid var(--ref);
     outline-offset:1px;
   }
@@ -6228,6 +6229,18 @@
       : '拖入的音频和版本会自动保存到此浏览器。';
   }
 
+  function hydrateComparison(state) {
+    const playable = (version, slot) => ({
+      ...version,
+      noteId: version.noteId ?? (version.file ? 'legacy:' + slot : 'url:' + version.url),
+      url: version.file ? URL.createObjectURL(version.file) : version.url,
+    });
+    return {
+      current: state.current ? playable(state.current, 'current') : null,
+      history: state.history.map((version, index) => playable(version, 'history:' + index)),
+    };
+  }
+
   async function restoreComparisons() {
     try {
       comparisonDB = await openComparisonDB();
@@ -6236,15 +6249,9 @@
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      const playable = version => version.file
-        ? { ...version, url: URL.createObjectURL(version.file) }
-        : version;
       for (const { clip, state } of records) {
         if (!referenceNames.has(clip)) continue;
-        comparisons.set(clip, {
-          current: playable(state.current),
-          history: state.history.map(playable),
-        });
+        comparisons.set(clip, hydrateComparison(state));
       }
     } catch {
       comparisonDB?.close();
@@ -6297,7 +6304,9 @@
       return response.json();
     }).then(data => {
       for (const [clip, state] of Object.entries(data)) {
-        if (!comparisons.has(clip) && (state.current || state.history.length)) comparisons.set(clip, state);
+        if (!comparisons.has(clip) && (state.current || state.history.length)) {
+          comparisons.set(clip, hydrateComparison(state));
+        }
       }
       if (statusFilter !== 'all') render();
       else document.querySelectorAll('.sound').forEach(updateComparisonPanel);
@@ -6416,6 +6425,14 @@
     }
 
     updateComparisonWave(card, state?.current);
+    const noteSlot = card.querySelector('.comparison-note-slot');
+    const noteId = state?.current?.noteId;
+    noteSlot.hidden = !hasCurrent;
+    if (noteId && noteSlot.dataset.version !== noteId) {
+      migrateCardNote(clip, state.current);
+      noteSlot.replaceChildren(createComparisonNote(clip, state.current));
+      noteSlot.dataset.version = noteId;
+    }
 
     const drop = card.querySelector('.drop-zone');
     drop.disabled = restoring;
@@ -6464,7 +6481,7 @@
         select.textContent = '设为当前';
         select.disabled = restoring;
         select.addEventListener('click', () => chooseVersion(clip, version));
-        line.append(time, select);
+        line.append(time, select, createComparisonNote(clip, version));
       }
       return line;
     }));
@@ -6480,7 +6497,7 @@
     const now = new Date();
     const archivedAt = now.toLocaleString('zh-CN', { hour12: false }) + '.' + String(now.getMilliseconds()).padStart(3, '0');
     return {
-      current: { name: version.name, url: version.url, file: version.file },
+      current: { name: version.name, url: version.url, file: version.file, noteId: version.noteId },
       history: current ? [{ ...current, archivedAt }, ...history] : history,
     };
   }
@@ -6511,6 +6528,7 @@
       name: referenceNames.get(clip) + extension[0],
       url: URL.createObjectURL(file),
       file,
+      noteId: crypto.getRandomValues(new Uint32Array(4)).join('-'),
     }, comparisons.get(clip)?.history || []);
   }
 
@@ -6827,7 +6845,7 @@
   q.addEventListener('input', () => { query = q.value.trim().toLowerCase(); render(); });
   document.getElementById('stop-all').addEventListener('click', stop);
   document.addEventListener('keydown', e => {
-    if (e.target.closest?.('.sound-note textarea')) return;
+    if (e.target.closest?.('.comparison-note textarea')) return;
     if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); }
     if (e.key === 'Escape') {
       if (document.activeElement === q) {
@@ -6883,10 +6901,34 @@
     return hay.includes(query);
   }
 
-  function bindNote(card, clip) {
-    const field = card.querySelector('.sound-note textarea');
-    const error = card.querySelector('.note-save-error');
-    const key = `soundhub-note:${projectPath}:${clip}`;
+  function comparisonNoteKey(clip, version) {
+    return `soundhub-comparison-note:${projectPath}:${clip}:${version.noteId}`;
+  }
+
+  function migrateCardNote(clip, version) {
+    const oldKey = `soundhub-note:${projectPath}:${clip}`;
+    const key = comparisonNoteKey(clip, version);
+    try {
+      const previous = localStorage.getItem(oldKey);
+      if (previous !== null && localStorage.getItem(key) === null) {
+        localStorage.setItem(key, previous);
+        localStorage.removeItem(oldKey);
+      }
+    } catch {
+      // 保留原备注，待浏览器存储恢复后再转移。
+    }
+  }
+
+  function createComparisonNote(clip, version) {
+    const note = document.createElement('label');
+    note.className = 'comparison-note';
+    note.innerHTML = `
+      <span>备注</span>
+      <textarea rows="1" aria-label="对比备注"></textarea>
+      <span class="note-save-error" role="status" hidden>备注未能保存，刷新后会丢失。</span>`;
+    const field = note.querySelector('textarea');
+    const error = note.querySelector('.note-save-error');
+    const key = comparisonNoteKey(clip, version);
     if (unsavedNotes.has(key)) {
       field.value = unsavedNotes.get(key);
       error.hidden = false;
@@ -6909,6 +6951,7 @@
         error.hidden = false;
       }
     });
+    return note;
   }
 
   function createSoundCard(it) {
@@ -6916,7 +6959,6 @@
     card.className = 'sound';
     card.dataset.clip = it.clip;
     const historyId = `history-${++cardIdCounter}`;
-    const noteId = `note-${cardIdCounter}`;
     const waveWidth = it.isBgm ? 600 : 240;
 
     card.innerHTML = `
@@ -6929,11 +6971,6 @@
         <div class="sound-sub">
           <span class="st" title="${it.soundTypes.join(' · ')}">${it.soundTypes.join(' · ')}</span>
           <span class="dur">${formatDur(it.dur)}</span>
-        </div>
-        <div class="sound-note">
-          <label for="${noteId}">备注</label>
-          <textarea id="${noteId}" rows="1" aria-describedby="${noteId}-error"></textarea>
-          <p class="note-save-error" id="${noteId}-error" role="status" hidden>备注未能保存，刷新后会丢失。</p>
         </div>
       </div>
 
@@ -6958,6 +6995,7 @@
             <div class="wave-shape"></div>
             <div class="cursor" aria-hidden="true"></div>
           </div>
+          <div class="comparison-note-slot" hidden></div>
         </div>
       </div>
 
@@ -6977,8 +7015,6 @@
         <ol></ol>
       </div>
       <p class="comparison-message" role="status" hidden></p>`;
-
-    bindNote(card, it.clip);
 
     // 原声播放
     const refBtn = card.querySelector('.play-ref');
