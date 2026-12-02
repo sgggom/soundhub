@@ -89,7 +89,6 @@
     --wave-columns:minmax(0,1fr) minmax(0,min(380px,44%)) 56px;
     --wave-gap:14px;
     --wave-height:var(--desktop-wave-height,30px);
-    --wave-column:2;
     min-width:0;
     background:var(--card);
     border:1px solid var(--card-line);border-radius:var(--card-radius);
@@ -136,6 +135,7 @@
     --comparison-accent:#115B3D;
     --status-bg:#BDEBD2;
     --comparison-line:#9FC9B0;
+    display:grid;grid-template-columns:var(--wave-columns);column-gap:var(--wave-gap);
     background:#DDF5E8;border-top-color:var(--comparison-line);
   }
   .comparison-badge{
@@ -150,16 +150,14 @@
   .comparison[data-state="ready"] :is(.comparison-toggle,.comparison-drop,.comparison-state){
     color:var(--comparison-accent);
   }
-  .comparison-wave{
-    flex:0 0 100%;min-width:0;
-    display:grid;grid-template-columns:var(--wave-columns);column-gap:var(--wave-gap);
-    align-items:center;
+  .comparison-info{
+    display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0;
   }
   .row>.play,.bgm-row>.play,.comparison-current-play{
     grid-column:-2;justify-self:end;
   }
   .comparison-wave-plot{
-    grid-column:var(--wave-column);min-width:0;height:var(--wave-height);
+    grid-column:2;min-width:0;height:var(--wave-height);
     color:var(--comparison-accent);
   }
   .comparison-wave-plot svg{display:block;width:100%;height:100%}
@@ -181,7 +179,7 @@
   .comparison-drop:hover,.comparison-drop:focus-visible{border-color:var(--green)}
   .comparison-drop:disabled{opacity:.6;cursor:wait}
   .comparison-file{overflow-wrap:anywhere}
-  .comparison-history{flex-basis:100%}
+  .comparison-history{grid-column:1/-1;flex-basis:100%}
   .comparison-state{color:var(--green);font-weight:600}
   .comparison-empty{margin:5px 0;color:var(--ink-2)}
   .comparison-history ol{list-style:none;margin:3px 0 0;padding:0}
@@ -190,7 +188,7 @@
     padding:6px 0;border-top:1px solid var(--comparison-line);
   }
   .comparison-version time{color:var(--ink-2);font-size:11px}
-  .comparison-message{flex-basis:100%;margin:0;color:var(--red)}
+  .comparison-message{grid-column:1/-1;flex-basis:100%;margin:0;color:var(--red)}
   .comparison [hidden]{display:none}
   .comparison-mode{color:var(--ink-2);font-size:12px;margin:10px 0 0}
 
@@ -329,12 +327,8 @@
   }
 
   @media(max-width:640px){
-    .audio-card{--wave-columns:minmax(0,1fr) 44px;--wave-height:29px;--wave-column:1}
-    .row,.bgm-row{row-gap:8px}
-    .label,.bgm-main{grid-column:1/-1}
-    .row>.play,.bgm-row>.play,.wave,.bgm-wave{grid-row:2}
-    .wave,.bgm-wave{grid-column:var(--wave-column)}
-    .wave,.bgm-wave,.comparison-wave-plot{width:100%;max-width:380px;justify-self:end}
+    .audio-card{--wave-columns:minmax(0,1.2fr) minmax(0,1fr) 32px;--wave-height:29px}
+    .comparison-info{gap:3px 8px}
     .where,.st{white-space:normal;overflow-wrap:anywhere}
   }
   @media(max-width:520px){
@@ -5462,9 +5456,8 @@
   }
 
   function updateComparisonWave(panel, version) {
-    const container = panel.querySelector('.comparison-wave');
-    const wave = container.querySelector('.comparison-wave-plot');
-    container.hidden = !version;
+    const wave = panel.querySelector('.comparison-wave-plot');
+    wave.hidden = !version;
     if (!version || wave.dataset.url === version.url) return;
     wave.dataset.url = version.url;
     wave.textContent = '正在生成对比波形…';
@@ -5488,7 +5481,7 @@
     updateComparisonWave(panel, state?.current);
     const drop = panel.querySelector('.comparison-drop');
     drop.disabled = restoring;
-    drop.textContent = state?.current ? '拖入或选择替换' : '拖入音频或点击选择';
+    drop.parentElement.hidden = Boolean(state?.current);
 
     const current = panel.querySelector('.comparison-current');
     const playSlot = panel.querySelector('.comparison-current-play');
@@ -5847,15 +5840,15 @@
     panel.dataset.clip = clip;
     const historyId = `history-${++comparisonPanelCount}`;
     panel.innerHTML = `
-      <div class="comparison-wave" hidden>
-        <div class="comparison-wave-plot" role="img" aria-label="当前对比音频波形"></div>
-        <span class="comparison-current-play" hidden></span>
+      <div class="comparison-info">
+        <button class="comparison-toggle" type="button" aria-expanded="false" aria-controls="${historyId}">版本列表</button>
+        <span class="comparison-badge" hidden></span>
+        <div class="comparison-current" hidden></div>
       </div>
-      <button class="comparison-toggle" type="button" aria-expanded="false" aria-controls="${historyId}">版本列表</button>
-      <span class="comparison-badge" hidden></span>
-      <div class="comparison-current" hidden></div>
+      <div class="comparison-wave-plot" role="img" aria-label="当前对比音频波形" hidden></div>
+      <span class="comparison-current-play" hidden></span>
       <div class="comparison-actions">
-        <button class="comparison-drop" type="button"></button>
+        <button class="comparison-drop" type="button">拖入音频或点击选择</button>
       </div>
       <input type="file" accept="audio/*,.m4a,.aif,.aiff,.caf,.wma,.webm" hidden>
       <div class="comparison-history" id="${historyId}" hidden>
