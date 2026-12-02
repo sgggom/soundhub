@@ -321,10 +321,13 @@
       </label>
       <div class="toolbar-actions">
         <button class="chip" id="stop-all" type="button">停止播放</button>
+        <button class="chip" id="import-comparisons" type="button" disabled>一键导入</button>
+        <input id="import-files" type="file" accept="audio/*,.zip,.m4a,.aif,.aiff,.caf,.wma,.webm" multiple hidden>
         <button class="chip export-button" id="export-comparisons" type="button" disabled>导出当前对比</button>
       </div>
     </div>
     <p class="comparison-mode" id="save-status" role="status">正在读取浏览器内的对比…</p>
+    <p class="export-status" id="import-status" role="status" hidden></p>
     <p class="export-status" id="export-status" role="status" hidden></p>
     <div class="chips" id="chips"></div>
     <p class="result-line" id="result-line"></p>
@@ -5207,6 +5210,7 @@
   const comparisons = new Map();
   const comparisonMessages = new Map();
   const audioExtensions = /\.(aac|aif|aiff|caf|flac|m4a|mp3|mp4|oga|ogg|opus|wav|wave|webm|wma)$/i;
+  const audioSizeLimit = 100 * 1024 * 1024;
   let playingComparison = null;
   let restoring = true;
   let comparisonDB;
@@ -5259,6 +5263,7 @@
       document.querySelectorAll('.comparison').forEach(updateComparisonPanel);
       updateSaveStatus();
       updateExportButton();
+      importButton.disabled = false;
     }
   }
 
@@ -5441,7 +5446,7 @@
     if (restoring || !files.length) return;
     const file = files[0];
     const extension = file.name.match(audioExtensions);
-    if (files.length !== 1 || !extension || !file.size || file.size > 100 * 1024 * 1024) {
+    if (files.length !== 1 || !extension || !file.size || file.size > audioSizeLimit) {
       comparisonMessages.set(clip, '请放入一个不超过 100 MB 的非空音频文件。');
       refreshComparison(clip);
       return;
@@ -5475,6 +5480,164 @@
     exportButton.textContent = exporting ? '正在打包…' : count ? `导出当前对比（${count}）` : '导出当前对比';
   }
 
+  function crc32(bytes, previous) {
+    for (const byte of bytes) previous = (previous >>> 8) ^ crcTable[(previous ^ byte) & 255];
+    return previous;
+  }
+
+  async function blobCRC(blob) {
+    let crc = 0xFFFFFFFF;
+    for (let start = 0; start < blob.size; start += 1024 * 1024) {
+      const bytes = new Uint8Array(await blob.slice(start, start + 1024 * 1024).arrayBuffer());
+      crc = crc32(bytes, crc);
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  const importButton = document.getElementById('import-comparisons');
+  const importInput = document.getElementById('import-files');
+  const importStatus = document.getElementById('import-status');
+  const importKey = name => name.normalize('NFC').toLowerCase();
+  const importNames = new Map([...referenceNames].flatMap(([clip, name]) => [
+    [importKey(name), clip], [importKey(clip), clip],
+  ]));
+
+  function audioTarget(name) {
+    const match = name.match(audioExtensions);
+    return match ? importNames.get(importKey(name.slice(0, match.index))) : undefined;
+  }
+
+  function zipView(blob, from, to) {
+    return blob.slice(from, to).arrayBuffer().then(buffer => new DataView(buffer));
+  }
+
+  async function zipDirectory(archive) {
+    const tailStart = Math.max(0, archive.size - 65557);
+    const tail = await zipView(archive, tailStart, archive.size);
+    let end = tail.byteLength - 22;
+    while (end >= 0 && (
+      tail.getUint32(end, true) !== 0x06054B50 ||
+      end + 22 + tail.getUint16(end + 20, true) !== tail.byteLength
+    )) end--;
+    if (end < 0 || tail.getUint32(end + 4, true) !== 0) throw new Error('无法读取 ZIP 目录。');
+    const count = tail.getUint16(end + 10, true);
+    const size = tail.getUint32(end + 12, true);
+    const offset = tail.getUint32(end + 16, true);
+    if (tail.getUint16(end + 8, true) !== count || size > 16 * 1024 * 1024 || offset + size > tailStart + end) {
+      throw new Error('ZIP 目录无效或过大。');
+    }
+    const directory = await zipView(archive, offset, offset + size);
+    const decoder = new TextDecoder();
+    const entries = [];
+    let cursor = 0;
+    for (let i = 0; i < count; i++) {
+      if (cursor + 46 > size || directory.getUint32(cursor, true) !== 0x02014B50) {
+        throw new Error('ZIP 目录无效。');
+      }
+      const length = directory.getUint16(cursor + 28, true);
+      const extra = directory.getUint16(cursor + 30, true);
+      const comment = directory.getUint16(cursor + 32, true);
+      const next = cursor + 46 + length + extra + comment;
+      if (next > size) throw new Error('ZIP 文件名无效。');
+      const path = decoder.decode(new Uint8Array(directory.buffer, cursor + 46, length));
+      const name = path.split('/').pop();
+      if (name && !path.startsWith('__MACOSX/') && !name.startsWith('.')) {
+        entries.push({
+          name,
+          flags: directory.getUint16(cursor + 8, true),
+          method: directory.getUint16(cursor + 10, true),
+          crc: directory.getUint32(cursor + 16, true),
+          compressed: directory.getUint32(cursor + 20, true),
+          size: directory.getUint32(cursor + 24, true),
+          offset: directory.getUint32(cursor + 42, true),
+          boundary: offset,
+        });
+      }
+      cursor = next;
+    }
+    return entries;
+  }
+
+  async function unzipAudio(archive, entry) {
+    if (entry.flags & 1 || ![0, 8].includes(entry.method) || !entry.size || entry.size > audioSizeLimit) {
+      throw new Error('不支持此音频条目。');
+    }
+    const header = await zipView(archive, entry.offset, entry.offset + 30);
+    if (header.byteLength < 30 || header.getUint32(0, true) !== 0x04034B50) throw new Error('ZIP 文件头无效。');
+    const offset = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+    if (offset + entry.compressed > entry.boundary) throw new Error('ZIP 数据不完整。');
+    let blob = archive.slice(offset, offset + entry.compressed);
+    if (entry.method === 8) {
+      const reader = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      const chunks = [];
+      let size = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > entry.size) {
+          await reader.cancel();
+          throw new Error('ZIP 解压大小无效。');
+        }
+        chunks.push(value);
+      }
+      blob = new Blob(chunks);
+    }
+    if (blob.size !== entry.size || await blobCRC(blob) !== entry.crc) throw new Error('ZIP 音频校验失败。');
+    return new File([blob], entry.name);
+  }
+
+  importButton.addEventListener('click', () => importInput.click());
+  importInput.addEventListener('change', async () => {
+    const selected = [...importInput.files];
+    importInput.value = '';
+    if (!selected.length) return;
+    importButton.disabled = true;
+    importStatus.hidden = false;
+    importStatus.textContent = '正在读取文件…';
+    const imported = new Set();
+    const skipped = [];
+    const failed = [];
+    async function importOne(name, readAudio) {
+      const clip = audioTarget(name);
+      if (!clip || imported.has(clip)) {
+        skipped.push(name);
+        return;
+      }
+      try {
+        const file = await readAudio();
+        if (!file.size || file.size > audioSizeLimit) throw new Error('音频大小超出限制。');
+        addComparison(clip, [file]);
+        imported.add(clip);
+      } catch {
+        failed.push(name);
+      }
+    }
+    try {
+      for (const file of selected) {
+        if (!/\.zip$/i.test(file.name)) {
+          await importOne(file.name, () => file);
+          continue;
+        }
+        try {
+          for (const entry of await zipDirectory(file)) {
+            await importOne(entry.name, () => unzipAudio(file, entry));
+          }
+        } catch {
+          failed.push(file.name);
+        }
+      }
+    } finally {
+      const summary = [`已导入 ${imported.size} 条。`];
+      if (skipped.length) summary.push(`跳过 ${skipped.length} 个未匹配或重复文件。`);
+      if (failed.length) summary.push(`无法读取 ${failed.length} 个文件。`);
+      const examples = [...failed, ...skipped].slice(0, 4);
+      if (examples.length) summary.push(examples.join('、'));
+      importStatus.textContent = summary.join(' ');
+      importButton.disabled = false;
+    }
+  });
+
   // 使用 ZIP 的存储模式，保留音频原始字节，整个打包过程在当前浏览器执行。
   async function zipAudio(files) {
     const encoder = new TextEncoder();
@@ -5486,12 +5649,7 @@
       const filename = encoder.encode(name);
       const flags = 0x0800; // UTF-8 文件名
       if (offset + blob.size + 30 + filename.length > 0xFFFFFFFF) throw new Error('当前对比总大小超过 ZIP 导出上限。');
-      let crc = 0xFFFFFFFF;
-      for (let start = 0; start < blob.size; start += 1024 * 1024) {
-        const bytes = new Uint8Array(await blob.slice(start, start + 1024 * 1024).arrayBuffer());
-        for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
-      }
-      crc = (crc ^ 0xFFFFFFFF) >>> 0;
+      const crc = await blobCRC(blob);
       const header = new DataView(new ArrayBuffer(30));
       header.setUint32(0, 0x04034B50, true);
       header.setUint16(4, 20, true);
