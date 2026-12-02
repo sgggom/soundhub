@@ -86,7 +86,7 @@
     color:var(--ink);
     --card-padding:16px;
     --card-radius:10px;
-    --wave-columns:minmax(230px,1fr) minmax(160px,1.25fr) 32px;
+    --wave-columns:minmax(0,1fr) minmax(0,min(380px,44%)) 56px;
     --wave-gap:14px;
     --wave-height:var(--desktop-wave-height,30px);
     --wave-column:2;
@@ -153,6 +153,10 @@
   .comparison-wave{
     flex:0 0 100%;min-width:0;
     display:grid;grid-template-columns:var(--wave-columns);column-gap:var(--wave-gap);
+    align-items:center;
+  }
+  .row>.play,.bgm-row>.play,.comparison-current-play{
+    grid-column:-2;justify-self:end;
   }
   .comparison-wave-plot{
     grid-column:var(--wave-column);min-width:0;height:var(--wave-height);
@@ -169,7 +173,7 @@
   .comparison-actions,.toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
   .comparison-actions{margin-left:auto}
   .comparison-current{min-width:0}
-  .comparison-play,.comparison-select{white-space:nowrap}
+  .comparison-select{white-space:nowrap}
   .comparison-drop{
     font:inherit;color:var(--green);cursor:pointer;background:var(--card);
     border:1px dashed var(--line);border-radius:5px;padding:4px 9px;
@@ -261,7 +265,7 @@
   .row:hover,.row:focus-visible,.bgm-wave:hover{background:var(--row-hover)}
   .row:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
   .row.playing,.bgm-row.playing{background:#ECE0FA}
-  .audio-card .playing .play{background:var(--green);border-color:var(--green);color:var(--on-accent)}
+  .audio-card :is(.playing .play,.play[aria-pressed="true"]){background:var(--green);border-color:var(--green);color:var(--on-accent)}
 
   .play{
     width:30px;height:30px;border-radius:50%;
@@ -271,11 +275,11 @@
     padding:0;cursor:pointer;flex:none;
     transition:background .14s,border-color .14s,color .14s;
   }
-  .row:hover .play{border-color:var(--ink-3)}
+  .play:hover{border-color:var(--ink-3)}
   .play svg{width:11px;height:11px;display:block}
   .play .ico-pause{display:none}
-  .playing .play .ico-play{display:none}
-  .playing .play .ico-pause{display:block}
+  :is(.playing .play,.play[aria-pressed="true"]) .ico-play{display:none}
+  :is(.playing .play,.play[aria-pressed="true"]) .ico-pause{display:block}
 
   .label{min-width:0}
   .where{
@@ -325,10 +329,12 @@
   }
 
   @media(max-width:640px){
-    .audio-card{--wave-columns:minmax(0,1fr) 32px;--wave-height:29px;--wave-column:1/-1}
+    .audio-card{--wave-columns:minmax(0,1fr) 44px;--wave-height:29px;--wave-column:1}
     .row,.bgm-row{row-gap:8px}
-    .row>.play,.bgm-row>.play{grid-column:2;grid-row:1}
-    .wave,.bgm-wave{grid-column:var(--wave-column);grid-row:2}
+    .label,.bgm-main{grid-column:1/-1}
+    .row>.play,.bgm-row>.play,.wave,.bgm-wave{grid-row:2}
+    .wave,.bgm-wave{grid-column:var(--wave-column)}
+    .wave,.bgm-wave,.comparison-wave-plot{width:100%;max-width:380px;justify-self:end}
     .where,.st{white-space:normal;overflow-wrap:anywhere}
   }
   @media(max-width:520px){
@@ -5206,6 +5212,10 @@
     return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="${color}">${rects}</svg>`;
   }
 
+  const PLAY_ICONS = `
+    <svg aria-hidden="true" class="ico-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5 10 6 3 10.5Z"/></svg>
+    <svg aria-hidden="true" class="ico-pause" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="1.5" width="2.6" height="9"/><rect x="7" y="1.5" width="2.6" height="9"/></svg>`;
+
   const audio = new Audio();
   audio.preload = 'none';
   let currentRow = null;
@@ -5370,7 +5380,6 @@
     document.querySelectorAll('.comparison-play').forEach(button => {
       const active = button.dataset.url === playingComparison;
       button.setAttribute('aria-pressed', String(active));
-      button.textContent = active ? '暂停' : '试听';
     });
   }
 
@@ -5403,11 +5412,12 @@
   function versionControls(clip, version) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'chip comparison-play';
+    button.className = 'play comparison-play';
+    button.innerHTML = PLAY_ICONS;
     button.dataset.url = version.url;
     button.setAttribute('aria-label', ['试听对比', version.name, version.archivedAt].filter(Boolean).join(' '));
     button.setAttribute('aria-pressed', String(playingComparison === version.url));
-    button.textContent = playingComparison === version.url ? '暂停' : '试听';
+    button.title = '播放 / 暂停对比';
     button.addEventListener('click', () => playComparison(clip, version));
     const filename = document.createElement('span');
     filename.className = 'comparison-file';
@@ -5839,13 +5849,13 @@
     panel.innerHTML = `
       <div class="comparison-wave" hidden>
         <div class="comparison-wave-plot" role="img" aria-label="当前对比音频波形"></div>
+        <span class="comparison-current-play" hidden></span>
       </div>
       <button class="comparison-toggle" type="button" aria-expanded="false" aria-controls="${historyId}">版本列表</button>
       <span class="comparison-badge" hidden></span>
       <div class="comparison-current" hidden></div>
       <div class="comparison-actions">
         <button class="comparison-drop" type="button"></button>
-        <span class="comparison-current-play" hidden></span>
       </div>
       <input type="file" accept="audio/*,.m4a,.aif,.aiff,.caf,.wma,.webm" hidden>
       <div class="comparison-history" id="${historyId}" hidden>
@@ -5910,8 +5920,7 @@
     row.className = 'bgm-row';
     row.innerHTML = `
       <button class="play" type="button" aria-label="播放 ${b.name}">
-        <svg class="ico-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5 10 6 3 10.5Z"/></svg>
-        <svg class="ico-pause" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="1.5" width="2.6" height="9"/><rect x="7" y="1.5" width="2.6" height="9"/></svg>
+        ${PLAY_ICONS}
       </button>
       <div class="bgm-main">
         <div class="bgm-name">${b.name}<small>${b.where}</small></div>
@@ -6031,8 +6040,7 @@
         row.setAttribute('aria-label', `播放 ${it.soundTypes[0]}`);
         row.innerHTML = `
           <button class="play" type="button" tabindex="-1" aria-hidden="true">
-            <svg class="ico-play" viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5 10 6 3 10.5Z"/></svg>
-            <svg class="ico-pause" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="1.5" width="2.6" height="9"/><rect x="7" y="1.5" width="2.6" height="9"/></svg>
+            ${PLAY_ICONS}
           </button>
           <div class="label">
             <div class="where">${it.where}${it.scene ? `<span class="scene">${it.scene}</span>` : ''}${it.variant ? `<span class="variant">${it.variant}</span>` : ''}</div>
