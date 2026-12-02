@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoundHub · 音频参考</title>
+<style>
+  :root{color-scheme:light;background:#f5f1e8;color:#1c1a16;font:16px/1.6 system-ui,sans-serif}
+  *{box-sizing:border-box}
+  main{width:min(100% - 40px,850px);margin:clamp(40px,9vw,96px) auto}
+  header{padding-bottom:28px;border-bottom:1px solid #1c1a16}
+  h1{font:600 clamp(48px,9vw,86px)/1 Georgia,serif;color:#24594c;letter-spacing:-.045em;margin:0 0 14px}
+  p{margin:0;color:#5a554b}
+  h2{font-size:15px;font-weight:600;margin:31px 0 12px}
+  ul{padding:0;margin:0;list-style:none;display:grid;gap:12px}
+  a{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;padding:20px 24px;color:inherit;background:#fffcf6;border:1px solid #c9beaa;border-radius:10px;text-decoration:none}
+  a:hover,a:focus-visible{border-color:#24594c;background:#f0f3eb}
+  a:focus-visible{outline:2px solid #24594c;outline-offset:2px}
+  h3{font:600 24px Georgia,serif;margin:0 0 6px}
+  li p{font-size:14px}
+  .arrow{color:#24594c;font-size:22px}
+</style>
+<script src="references.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SoundHub</h1>
+    <p>选一个参考项目，试听原声并对比自己的音频。</p>
+  </header>
+  <h2>参考项目</h2>
+  <ul id="references"></ul>
+</main>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const list = document.getElementById('references');
+    for (const {title, description, page} of window.soundhubReferences) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      const label = document.createElement('div');
+      const heading = document.createElement('h3');
+      const summary = document.createElement('p');
+      const arrow = document.createElement('span');
+      heading.textContent = title;
+      summary.textContent = description;
+      arrow.className = 'arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '→';
+      link.href = page;
+      label.append(heading, summary);
+      link.append(label, arrow);
+      item.append(link);
+      list.append(item);
+    }
+  });
+</script>
+</body>
+</html>
