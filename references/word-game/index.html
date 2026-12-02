@@ -83,6 +83,8 @@
     border:1px solid var(--card-line);border-radius:var(--card-radius);
     box-shadow:0 1px 2px #0C061B66;
   }
+  .audio-card:has(.comparison[data-state="missing"]){border-color:#BA687D}
+  .audio-card:has(.comparison[data-state="ready"]){border-color:#69C999}
   .audio-card:has(.playing){border-color:var(--green-soft)}
   .row,.bgm-row{
     display:grid;
@@ -111,7 +113,33 @@
     border-radius:0 0 calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px);
     background:var(--comparison-bg);color:var(--ink-2);font-size:12px;
   }
-  .comparison.is-dragging{background:#3C4960;outline:2px dashed var(--green);outline-offset:-3px}
+  .comparison[data-state="missing"]{
+    --comparison-accent:#FFC0CE;
+    --status-bg:#6D243C;
+    background:#3E1D32;border-top-color:#BA687D;
+  }
+  .comparison[data-state="ready"]{
+    --comparison-accent:#A4FFD0;
+    --status-bg:#18593F;
+    background:#15382F;border-top-color:#69C999;
+  }
+  .comparison-badge{
+    color:var(--comparison-accent);background:var(--status-bg);
+    padding:3px 8px;border-radius:999px;font-weight:700;white-space:nowrap;
+  }
+  .comparison-badge::before{
+    content:"";display:inline-block;width:7px;height:7px;margin-right:6px;
+    border-radius:50%;background:currentColor;vertical-align:1px;
+  }
+  .comparison[data-state] .comparison-toggle,.comparison[data-state] .comparison-drop{
+    color:var(--comparison-accent);
+  }
+  .comparison-wave{
+    flex:0 0 100%;min-width:0;min-height:44px;padding:7px 10px;
+    color:var(--comparison-accent);background:#102921;border:1px solid #458C71;border-radius:5px;
+  }
+  .comparison-wave svg{display:block;width:100%;height:28px}
+  .comparison[data-state].is-dragging{background:#3C4960;outline:2px dashed var(--green);outline-offset:-3px}
   .comparison-toggle{
     padding:4px 0;border:0;background:none;color:var(--green);
     font:inherit;font-weight:650;cursor:pointer;white-space:nowrap;
@@ -5367,9 +5395,66 @@
     return { button, filename };
   }
 
+  const comparisonWaves = new Map();
+  let waveDecoder;
+  let waveQueue = Promise.resolve();
+
+  function comparisonPeaks(version) {
+    if (!comparisonWaves.has(version.url)) {
+      const pending = waveQueue.then(async () => {
+        let file = version.file;
+        if (!file) {
+          const response = await fetch(version.url);
+          if (!response.ok) throw new Error('无法读取音频。');
+          file = await response.blob();
+        }
+        waveDecoder ??= new OfflineAudioContext(1, 1, 44100);
+        const audio = await waveDecoder.decodeAudioData(await file.arrayBuffer());
+        const bars = 80;
+        const peaks = new Float32Array(bars);
+        for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+          const samples = audio.getChannelData(channel);
+          for (let bar = 0; bar < bars; bar++) {
+            const start = Math.floor(bar * samples.length / bars);
+            const end = Math.ceil((bar + 1) * samples.length / bars);
+            for (let i = start; i < end; i++) {
+              peaks[bar] = Math.max(peaks[bar], Math.abs(samples[i]));
+            }
+          }
+        }
+        const max = Math.max(...peaks);
+        return max ? peaks.map(peak => peak / max) : peaks;
+      }).catch(() => null);
+      comparisonWaves.set(version.url, pending);
+      waveQueue = pending;
+    }
+    return comparisonWaves.get(version.url);
+  }
+
+  function updateComparisonWave(panel, version) {
+    const wave = panel.querySelector('.comparison-wave');
+    wave.hidden = !version;
+    if (!version || wave.dataset.url === version.url) return;
+    wave.dataset.url = version.url;
+    wave.textContent = '正在生成对比波形…';
+    comparisonPeaks(version).then(peaks => {
+      if (wave.dataset.url !== version.url) return;
+      if (peaks) {
+        wave.innerHTML = waveSVG(peaks, 640, 28, 'currentColor');
+      } else {
+        wave.textContent = '此音频格式无法生成波形';
+      }
+    });
+  }
+
   function updateComparisonPanel(panel) {
     const clip = panel.dataset.clip;
     const state = comparisons.get(clip);
+    panel.dataset.state = restoring ? 'loading' : state?.current ? 'ready' : 'missing';
+    const badge = panel.querySelector('.comparison-badge');
+    badge.textContent = restoring ? '' : state?.current ? '已导入' : '未导入';
+    badge.hidden = restoring;
+    updateComparisonWave(panel, state?.current);
     const drop = panel.querySelector('.comparison-drop');
     drop.disabled = restoring;
     drop.textContent = state?.current ? '拖入或选择替换' : '拖入音频或点击选择';
@@ -5732,12 +5817,14 @@
     const historyId = `history-${++comparisonPanelCount}`;
     panel.innerHTML = `
       <button class="comparison-toggle" type="button" aria-expanded="false" aria-controls="${historyId}">版本列表</button>
+      <span class="comparison-badge" hidden></span>
       <div class="comparison-current" hidden></div>
       <div class="comparison-actions">
         <button class="comparison-drop" type="button"></button>
         <span class="comparison-current-play" hidden></span>
       </div>
       <input type="file" accept="audio/*,.m4a,.aif,.aiff,.caf,.wma,.webm" hidden>
+      <div class="comparison-wave" role="img" aria-label="当前对比音频波形" hidden></div>
       <div class="comparison-history" id="${historyId}" hidden>
         <p class="comparison-empty">暂无对比版本。</p>
         <ol></ol>
