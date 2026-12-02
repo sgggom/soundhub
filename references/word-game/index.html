@@ -6986,6 +6986,7 @@
     card.dataset.clip = it.clip;
     const historyId = `history-${++cardIdCounter}`;
     const waveWidth = it.isBgm ? 600 : 240;
+    const referenceName = referenceNames.get(it.clip);
 
     card.innerHTML = `
       <div class="sound-meta">
@@ -6995,7 +6996,7 @@
           ${it.variant ? `<span class="pill">${it.variant}</span>` : ''}
         </div>
         <div class="sound-sub">
-          <span class="st" title="${it.soundTypes.join(' · ')}">${it.soundTypes.join(' · ')}</span>
+          <span class="st" title="${referenceName}">${referenceName}</span>
           ${it.file ? `<span class="dur">${formatDur(it.dur)}</span>` : ''}
         </div>
       </div>
