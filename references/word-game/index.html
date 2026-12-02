@@ -6,21 +6,24 @@
 <title>Word Game · SoundHub</title>
 <style>
   :root{
-    --paper:#F5F1E8;
-    --ink:#1C1A16;
-    --ink-2:#5A554B;
-    --ink-3:#8C857A;
-    --line:#D9D1C0;
-    --line-soft:#E7E0D2;
-    --green:#24594C;
-    --green-soft:#3D7A69;
-    --amber:#B4762A;
-    --red:#A33B2B;
-    --card:#FFFCF6;
-    --card-line:#C9BEAA;
-    --comparison-bg:#F0F3EB;
-    --comparison-line:#D4DDCE;
-    --row-hover:#F8F3E8;
+    color-scheme:dark;
+    --paper:#140C26;
+    --ink:#FFF9FF;
+    --ink-2:#E7DCF5;
+    --ink-3:#CCBDE2;
+    --line:#AA85E2;
+    --line-soft:#8163B1;
+    --green:#D9FF4B;
+    --green-soft:#D9FF4B;
+    --on-accent:#1A102B;
+    --amber:#FFB8FB;
+    --red:#FFB4CD;
+    --card:#30204F;
+    --card-line:#A57ADC;
+    --comparison-bg:#221538;
+    --comparison-line:#9875CD;
+    --row-hover:#432769;
+    --wave:#D4A5FF;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -35,15 +38,18 @@
   .wrap{max-width:1180px;margin:0 auto;padding:0 28px 96px}
 
   /* ---------- 头部 ---------- */
-  header{padding:56px 0 28px;border-bottom:1px solid var(--ink)}
+  header{padding:56px 0 28px;border-bottom:2px solid var(--green)}
+  body{background:radial-gradient(ellipse at 85% 0%,#422266 0,transparent 500px),var(--paper)}
+  button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+  .search:focus-within{border-color:var(--green);outline:1px solid var(--green)}
   .eyebrow{
     font-family:ui-monospace,"SF Mono",Menlo,monospace;
-    font-size:11px;letter-spacing:.14em;text-transform:uppercase;
-    color:var(--ink-3);margin:0 0 14px;
+    font-size:12px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--green);margin:0 0 14px;
   }
   h1{
-    font-family:"Songti SC","Iowan Old Style",Georgia,serif;
-    font-weight:600;font-size:clamp(30px,4.4vw,46px);
+    font-family:inherit;
+    font-weight:800;font-size:clamp(34px,5.8vw,64px);
     line-height:1.12;letter-spacing:-.01em;margin:0 0 18px;
   }
   h1 em{font-style:normal;color:var(--green)}
@@ -75,7 +81,7 @@
     min-width:0;
     background:var(--card);
     border:1px solid var(--card-line);border-radius:var(--card-radius);
-    box-shadow:0 1px 2px #372D1C10;
+    box-shadow:0 1px 2px #0C061B66;
   }
   .audio-card:has(.playing){border-color:var(--green-soft)}
   .row,.bgm-row{
@@ -105,11 +111,11 @@
     border-radius:0 0 calc(var(--card-radius) - 1px) calc(var(--card-radius) - 1px);
     background:var(--comparison-bg);color:var(--ink-2);font-size:12px;
   }
-  .comparison.is-dragging{background:#DCEBDD;outline:2px dashed var(--green);outline-offset:-3px}
+  .comparison.is-dragging{background:#3C4960;outline:2px dashed var(--green);outline-offset:-3px}
   .comparison-label{font-weight:600;color:var(--green)}
   .comparison-drop{
     font:inherit;color:var(--green);cursor:pointer;background:var(--card);
-    border:1px dashed #90A194;border-radius:5px;padding:4px 9px;
+    border:1px dashed #B7A0DC;border-radius:5px;padding:4px 9px;
   }
   .comparison-drop:hover,.comparison-drop:focus-visible{border-color:var(--green)}
   .comparison-drop:disabled{opacity:.6;cursor:wait}
@@ -140,7 +146,7 @@
     flex:1 1 260px;min-width:200px;
     display:flex;align-items:center;gap:9px;
     border:1px solid var(--line);border-radius:2px;
-    padding:7px 11px;background:#FBF8F1;
+    padding:7px 11px;background:#2D1C48;
   }
   .search input{
     border:0;background:transparent;outline:none;width:100%;
@@ -162,13 +168,13 @@
   }
   .chip:hover{border-color:var(--ink-3)}
   .chip:disabled{cursor:default;opacity:.55}
-  .export-button{background:var(--green);border-color:var(--green);color:#fff}
-  .export-button:not(:disabled):hover{background:#1A493E;border-color:#1A493E}
+  .export-button{background:var(--green);border-color:var(--green);color:var(--on-accent)}
+  .export-button:not(:disabled):hover{background:#ECFF9D;border-color:#ECFF9D}
   .export-status{margin:6px 0 0;color:var(--ink-2);font-size:12px}
   .chip[aria-pressed="true"]{
-    background:var(--green);border-color:var(--green);color:#F5F1E8;
+    background:var(--green);border-color:var(--green);color:var(--on-accent);
   }
-  .chip .n{opacity:.6;margin-left:5px;font-variant-numeric:tabular-nums}
+  .chip .n{opacity:.88;margin-left:5px;font-variant-numeric:tabular-nums}
   .result-line{
     font-family:ui-monospace,Menlo,monospace;font-size:11px;
     color:var(--ink-3);margin:9px 0 0;
@@ -196,8 +202,8 @@
   .row{cursor:pointer;transition:background .12s}
   .row:hover,.row:focus-visible,.bgm-wave:hover{background:var(--row-hover)}
   .row:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
-  .row.playing,.bgm-row.playing{background:#EDF1E8}
-  .audio-card .playing .play{background:var(--green);border-color:var(--green);color:#F5F1E8}
+  .row.playing,.bgm-row.playing{background:#473463}
+  .audio-card .playing .play{background:var(--green);border-color:var(--green);color:var(--on-accent)}
 
   .play{
     width:30px;height:30px;border-radius:50%;
@@ -257,8 +263,8 @@
     display:inline-block;font-size:10px;padding:0 4px;border-radius:2px;
     margin-left:6px;vertical-align:1px;
   }
-  .tag.clip{background:#F0D9D2;color:var(--red)}
-  .tag.mono{background:#E2E6DD;color:var(--green)}
+  .tag.clip{background:#5E234D;color:var(--red)}
+  .tag.mono{background:#393532;color:var(--green)}
   .copy{
     display:block;max-width:100%;
     background:none;border:0;border-bottom:1px dotted transparent;
@@ -275,7 +281,7 @@
   .copy::after{
     content:attr(data-tip);
     position:absolute;right:0;bottom:calc(100% + 4px);
-    background:var(--green);color:#F5F1E8;
+    background:var(--green);color:var(--on-accent);
     font-size:10px;line-height:1.6;padding:0 6px;border-radius:2px;
     white-space:nowrap;opacity:0;transform:translateY(2px);
     pointer-events:none;transition:opacity .12s,transform .12s;
@@ -295,7 +301,7 @@
   }
   footer code{
     font-family:ui-monospace,Menlo,monospace;font-size:11px;
-    background:#EAE4D6;padding:1px 5px;border-radius:2px;color:var(--ink-2);
+    background:#3F2C5E;padding:1px 5px;border-radius:2px;color:var(--ink-2);
   }
 
   @media(max-width:840px){
@@ -336,7 +342,6 @@
       每一行的 SoundType 来自游戏代码里的枚举，按 <code style="font-family:ui-monospace,Menlo,monospace;font-size:12px">AudioClipList</code> 的数组顺序逐项对齐，所以下方标注的触发位置取自客户端本身，不是推测。
     </p>
     <div class="stats" id="stats"></div>
-    <p class="comparison-mode">拖入的对比只保留在当前页面，关闭或刷新前请导出。</p>
   </header>
 
   <div class="bgm-block">
@@ -357,6 +362,7 @@
       <button class="chip" id="stop-all" type="button">停止播放</button>
       <button class="chip export-button" id="export-comparisons" type="button" disabled>导出当前对比</button>
     </div>
+    <p class="comparison-mode" id="save-status" role="status">正在读取浏览器内的对比…</p>
     <p class="export-status" id="export-status" role="status" hidden></p>
     <div class="chips" id="chips"></div>
     <p class="result-line" id="result-line"></p>
@@ -5270,6 +5276,88 @@
   const comparisonMessages = new Map();
   const audioExtensions = /\.(aac|aif|aiff|caf|flac|m4a|mp3|mp4|oga|ogg|opus|wav|wave|webm|wma)$/i;
   let playingComparison = null;
+  let restoring = true;
+  let comparisonDB;
+  let pendingSaves = 0;
+  const unsaved = new Set();
+  const saveStatus = document.getElementById('save-status');
+
+  function openComparisonDB() {
+    const project = location.pathname.replace(/index\.html$/, '');
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('soundhub-comparisons:' + project, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('clips', { keyPath: 'clip' });
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('存储被占用'));
+    });
+  }
+
+  function updateSaveStatus() {
+    saveStatus.textContent = !comparisonDB || unsaved.size
+      ? '浏览器未能保存全部对比，关闭或刷新前请导出 ZIP。'
+      : pendingSaves ? '正在保存到此浏览器…'
+      : comparisons.size ? '已保存到此浏览器，刷新或重新打开可恢复。'
+      : '拖入的音频和版本会自动保存到此浏览器。';
+  }
+
+  async function restoreComparisons() {
+    try {
+      comparisonDB = await openComparisonDB();
+      const records = await new Promise((resolve, reject) => {
+        const request = comparisonDB.transaction('clips').objectStore('clips').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const playable = version => version.file
+        ? { ...version, url: URL.createObjectURL(version.file) }
+        : version;
+      for (const { clip, state } of records) {
+        if (!referenceNames.has(clip)) continue;
+        comparisons.set(clip, {
+          current: playable(state.current),
+          history: state.history.map(playable),
+        });
+      }
+    } catch {
+      comparisonDB?.close();
+      comparisonDB = undefined;
+    } finally {
+      restoring = false;
+      document.querySelectorAll('.comparison').forEach(updateComparisonPanel);
+      updateSaveStatus();
+      updateExportButton();
+    }
+  }
+
+  function saveComparison(clip, state) {
+    const storable = ({url, ...version}) => version.file ? version : { ...version, url };
+    const finish = failed => {
+      pendingSaves--;
+      if (failed) unsaved.add(clip);
+      else unsaved.delete(clip);
+      updateSaveStatus();
+    };
+    pendingSaves++;
+    updateSaveStatus();
+    try {
+      const tx = comparisonDB.transaction('clips', 'readwrite', { durability: 'strict' });
+      tx.oncomplete = () => finish(false);
+      tx.onabort = () => finish(true);
+      tx.objectStore('clips').put({
+        clip,
+        state: { current: storable(state.current), history: state.history.map(storable) },
+      });
+    } catch {
+      finish(true);
+    }
+  }
+
+  window.addEventListener('beforeunload', event => {
+    if (!pendingSaves && !unsaved.size) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
 
   // 通过本地启动器打开时，允许读入旧项目里已经保存的对比。
   // 独立分享的 HTML 不依赖这个接口。
@@ -5346,6 +5434,7 @@
     const clip = panel.dataset.clip;
     const state = comparisons.get(clip);
     const drop = panel.querySelector('.comparison-drop');
+    drop.disabled = restoring;
     drop.textContent = state?.current ? '拖入或选择替换' : '拖入音频或点击选择';
 
     const current = panel.querySelector('.comparison-current');
@@ -5372,6 +5461,7 @@
         select.type = 'button';
         select.className = 'chip comparison-select';
         select.textContent = '设为当前';
+        select.disabled = restoring;
         select.addEventListener('click', () => chooseVersion(clip, version));
         line.append(time, select);
       }
@@ -5396,14 +5486,16 @@
   function changeComparison(clip, version, history) {
     comparisonMessages.delete(clip);
     if (!exporting) exportStatus.hidden = true;
-    comparisons.set(clip, localCurrent(clip, version, history));
+    const state = localCurrent(clip, version, history);
+    comparisons.set(clip, state);
+    saveComparison(clip, state);
     stopComparison();
     refreshComparison(clip);
     updateExportButton();
   }
 
   function addComparison(clip, files) {
-    if (!files.length) return;
+    if (restoring || !files.length) return;
     const file = files[0];
     const extension = file.name.match(audioExtensions);
     if (files.length !== 1 || !extension || !file.size || file.size > 100 * 1024 * 1024) {
@@ -5436,7 +5528,7 @@
 
   function updateExportButton() {
     const count = currentVersions().length;
-    exportButton.disabled = exporting || count === 0;
+    exportButton.disabled = restoring || exporting || count === 0;
     exportButton.textContent = exporting ? '正在打包…' : count ? `导出当前对比（${count}）` : '导出当前对比';
   }
 
@@ -5602,7 +5694,7 @@
         <div class="bgm-name">${b.name}<small>${b.where}</small></div>
       </div>
       <div class="bgm-wave">
-        ${waveSVG(b.peaks, 600, 39, '#24594C')}
+        ${waveSVG(b.peaks, 600, 39, 'var(--wave)')}
         <div class="cursor"></div>
       </div>
       <div class="meta">
@@ -5728,7 +5820,7 @@
             <div class="st">${it.soundTypes.join(' · ')}</div>
           </div>
           <div class="wave">
-            ${waveSVG(it.peaks, 240, 30, '#24594C')}
+            ${waveSVG(it.peaks, 240, 30, 'var(--wave)')}
             <div class="cursor"></div>
           </div>
           <div class="meta">
@@ -5771,6 +5863,7 @@
   }
 
   render();
+  restoreComparisons();
 
   /* 分组标题的 sticky 位置要跟着工具条实际高度走，否则窗口变窄时会叠在一起 */
   const toolbarEl = document.querySelector('.toolbar');
