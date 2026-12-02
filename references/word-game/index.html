@@ -176,6 +176,27 @@
     border-color:var(--cmp-bright);
   }
   .btn-short{display:none}
+  .audio-menu{
+    position:fixed;
+    z-index:60;
+    display:grid;
+    min-width:104px;
+    padding:4px;
+    border:1px solid var(--border);
+    border-radius:8px;
+    background:var(--surface);
+    box-shadow:var(--shadow-hover);
+  }
+  .audio-menu button{
+    padding:6px 12px;
+    border:0;
+    border-radius:4px;
+    background:transparent;
+    text-align:left;
+    cursor:pointer;
+  }
+  .audio-menu button:is(:hover,:focus-visible){background:var(--surface-2)}
+  .audio-menu .delete-audio{color:var(--danger)}
 
   /* ---------- Toast 提示 ---------- */
   .toast-stack{
@@ -1069,6 +1090,9 @@
         <button class="btn btn-primary" id="export-comparisons" type="button" disabled>
           <span class="btn-full">导出当前对比</span><span class="btn-short">导出</span>
         </button>
+        <button class="btn btn-secondary" id="export-with-history" type="button" title="导出当前对比和历史版本" disabled>
+          <span class="btn-full">导出含历史版本</span><span class="btn-short">含历史</span>
+        </button>
       </div>
     </div>
   </div>
@@ -1125,7 +1149,7 @@
         <summary>数据来源与说明</summary>
         <p>
           全部音频从 <code>data.unity3d → resources.assets</code> 解出。每一行的 SoundType 来自游戏代码里的枚举，按 <code>AudioClipList</code> 的数组顺序逐项对齐，所以下方标注的触发位置取自客户端本身，不是推测。
-          拖入的音频与版本会自动保存在当前浏览器（IndexedDB），可点击「导出当前对比」打包为 ZIP。
+          右键参考音频可导出，右键当前对比或历史版本可导出或删除该版本。顶栏的「导出含历史版本」会将当前对比和历史对比打包为 ZIP。
         </p>
       </details>
       <div class="footer-meta">
@@ -1141,6 +1165,11 @@
   <span class="np-kind" id="np-kind">原声</span>
   <span class="np-label" id="np-label"></span>
   <button class="pill-stop" id="stop-all" type="button">■ 停止</button>
+</div>
+
+<div class="audio-menu" id="audio-menu" role="menu" aria-label="音频操作" hidden>
+  <button type="button" role="menuitem">导出</button>
+  <button type="button" role="menuitem" class="delete-audio">删除</button>
 </div>
 
 <script id="payload" type="application/json">{
@@ -6241,7 +6270,7 @@
     saveStatus.textContent = !comparisonDB || unsaved.size
       ? '浏览器未能保存全部对比，关闭或刷新前请导出 ZIP。'
       : pendingSaves ? '正在保存到此浏览器…'
-      : comparisons.size ? '已保存到此浏览器，刷新或重新打开可恢复。'
+      : [...comparisons.values()].some(state => state.current || state.history.length) ? '已保存到此浏览器，刷新或重新打开可恢复。'
       : '拖入的音频和版本会自动保存到此浏览器。';
   }
 
@@ -6267,6 +6296,10 @@
   }
 
   async function restoreComparisons() {
+    // 独立 HTML 不请求旧服务。本地启动时先恢复浏览器记录，再补充磁盘上的旧版本。
+    const legacyComparisons = ['127.0.0.1', 'localhost'].includes(location.hostname)
+      ? fetch('api/comparisons').then(response => response.ok ? response.json() : {}).catch(() => ({}))
+      : {};
     try {
       comparisonDB = await openComparisonDB();
       const records = await new Promise((resolve, reject) => {
@@ -6281,12 +6314,19 @@
     } catch {
       comparisonDB?.close();
       comparisonDB = undefined;
+    }
+    try {
+      for (const [clip, state] of Object.entries(await legacyComparisons)) {
+        if (referenceNames.has(clip) && !comparisons.has(clip) && (state.current || state.history.length)) {
+          comparisons.set(clip, hydrateComparison(clip, state));
+        }
+      }
     } finally {
       restoring = false;
       if (statusFilter !== 'all') render();
       else document.querySelectorAll('.sound').forEach(updateComparisonPanel);
       updateSaveStatus();
-      updateExportButton();
+      updateExportButtons();
       updateProgress();
       importButton.disabled = false;
     }
@@ -6308,7 +6348,7 @@
       tx.onabort = () => finish(true);
       tx.objectStore('clips').put({
         clip,
-        state: { current: storable(state.current), history: state.history.map(storable) },
+        state: { current: state.current ? storable(state.current) : null, history: state.history.map(storable) },
       });
     } catch {
       finish(true);
@@ -6320,25 +6360,6 @@
     event.preventDefault();
     event.returnValue = '';
   });
-
-  // 通过本地启动器打开时，允许读入旧项目里已经保存的对比。
-  // 独立分享的 HTML 不依赖这个接口。
-  if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
-    fetch('api/comparisons').then(response => {
-      if (!response.ok) return {};
-      return response.json();
-    }).then(data => {
-      for (const [clip, state] of Object.entries(data)) {
-        if (!comparisons.has(clip) && (state.current || state.history.length)) {
-          comparisons.set(clip, hydrateComparison(clip, state));
-        }
-      }
-      if (statusFilter !== 'all') render();
-      else document.querySelectorAll('.sound').forEach(updateComparisonPanel);
-      updateExportButton();
-      updateProgress();
-    }).catch(() => {});
-  }
 
   function refreshComparison(clip) {
     document.querySelectorAll('.sound').forEach(card => {
@@ -6458,6 +6479,9 @@
       migrateCardNote(clip, state.current);
       noteSlot.replaceChildren(createComparisonNote(clip, state.current));
       noteSlot.dataset.version = noteId;
+    } else if (!hasCurrent && noteSlot.dataset.version) {
+      noteSlot.replaceChildren();
+      delete noteSlot.dataset.version;
     }
 
     const drop = card.querySelector('.drop-zone');
@@ -6490,6 +6514,7 @@
     history.querySelector('ol').replaceChildren(...versions.map(version => {
       const line = document.createElement('li');
       line.className = 'comparison-version';
+      line.addEventListener('contextmenu', event => comparisonMenu(event, clip, version));
       const { button, filename } = versionControls(clip, version);
       line.appendChild(button);
       line.appendChild(filename);
@@ -6529,16 +6554,39 @@
   }
 
   function changeComparison(clip, version, history) {
+    if (playing?.kind === 'cmp' && playing.clip === clip) stop();
+    updateComparison(clip, localCurrent(clip, version, history));
+  }
+
+  function removeComparison(clip, version) {
+    const state = comparisons.get(clip);
+    if (!state || (state.current !== version && !state.history.includes(version))) return;
+    if (playing?.key === 'cmp:' + version.url) stop();
+    updateComparison(clip, {
+      current: state.current === version ? null : state.current,
+      history: state.history.filter(item => item !== version),
+    });
+    if (version.file) {
+      for (const audio of [player, preloadedPlayer]) {
+        if (audio?.getAttribute('src') !== version.url) continue;
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      URL.revokeObjectURL(version.url);
+    }
+    comparisonWaves.delete(version.url);
+  }
+
+  function updateComparison(clip, state) {
+    closeAudioMenu();
     comparisonMessages.delete(clip);
     if (!exporting) hideToast(exportStatus);
-    const state = localCurrent(clip, version, history);
     comparisons.set(clip, state);
     saveComparison(clip, state);
-    if (playing?.kind === 'cmp' && playing.clip === clip) stop();
     if (statusFilter !== 'all') render({ preservePlayback: true });
     else refreshComparison(clip);
     updateProgress();
-    updateExportButton();
+    updateExportButtons();
   }
 
   function addComparison(clip, files) {
@@ -6563,6 +6611,7 @@
   }
 
   const exportButton = document.getElementById('export-comparisons');
+  const exportWithHistoryButton = document.getElementById('export-with-history');
   const exportStatus = document.getElementById('export-status');
   let exporting = false;
   const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
@@ -6570,24 +6619,28 @@
     return index;
   });
 
-  function currentVersions() {
-    return [...comparisons.values()].flatMap(state => state.current ? [state.current] : []);
+  function comparisonFiles(includeHistory) {
+    return [...comparisons.entries()].flatMap(([clip, { current, history }]) => [
+      ...(current ? [{ name: current.name, version: current }] : []),
+      ...(includeHistory ? history.map((version, index) => ({
+        name: `历史版本/${referenceNames.get(clip)}/${index + 1}/${version.name}`,
+        version,
+      })) : []),
+    ]);
   }
 
-  function updateExportButton() {
-    const count = currentVersions().length;
-    exportButton.disabled = restoring || exporting || count === 0;
-    const full = exportButton.querySelector('.btn-full');
-    const short = exportButton.querySelector('.btn-short');
-    if (exporting) {
-      full.textContent = '正在打包…';
-      short.textContent = '打包中…';
-    } else if (count) {
-      full.textContent = `导出当前对比 (${count})`;
-      short.textContent = `导出 (${count})`;
-    } else {
-      full.textContent = '导出当前对比';
-      short.textContent = '导出';
+  function updateExportButtons() {
+    const currentCount = comparisonFiles(false).length;
+    const totalCount = comparisonFiles(true).length;
+    for (const [button, count, full, short] of [
+      [exportButton, currentCount, '导出当前对比', '导出'],
+      [exportWithHistoryButton, totalCount, '导出含历史版本', '含历史'],
+    ]) {
+      button.disabled = restoring || exporting || count === 0;
+      const label = count ? `${full} (${count})` : full;
+      button.setAttribute('aria-label', label);
+      button.querySelector('.btn-full').textContent = label;
+      button.querySelector('.btn-short').textContent = count ? `${short} (${count})` : short;
     }
   }
 
@@ -6652,7 +6705,7 @@
       if (next > size) throw new Error('ZIP 文件名无效。');
       const path = decoder.decode(new Uint8Array(directory.buffer, cursor + 46, length));
       const name = path.split('/').pop();
-      if (name && !path.startsWith('__MACOSX/') && !name.startsWith('.')) {
+      if (name && !path.startsWith('__MACOSX/') && !path.startsWith('历史版本/') && !name.startsWith('.')) {
         entries.push({
           name,
           flags: directory.getUint16(cursor + 8, true),
@@ -6750,6 +6803,7 @@
 
   // 使用 ZIP 的存储模式，保留音频原始字节，整个打包过程在当前浏览器执行。
   async function zipAudio(files) {
+    if (files.length > 0xFFFF) throw new Error('音频数量超过 ZIP 导出上限。');
     const encoder = new TextEncoder();
     const local = [];
     const directory = [];
@@ -6758,7 +6812,7 @@
     for (const { name, blob } of files) {
       const filename = encoder.encode(name);
       const flags = 0x0800; // UTF-8 文件名
-      if (offset + blob.size + 30 + filename.length > 0xFFFFFFFF) throw new Error('当前对比总大小超过 ZIP 导出上限。');
+      if (offset + blob.size + 30 + filename.length > 0xFFFFFFFF) throw new Error('音频总大小超过 ZIP 导出上限。');
       const crc = await blobCRC(blob);
       const header = new DataView(new ArrayBuffer(30));
       header.setUint32(0, 0x04034B50, true);
@@ -6780,7 +6834,7 @@
       directorySize += 46 + filename.length;
       offset += 30 + filename.length + blob.size;
     }
-    if (offset + directorySize + 22 > 0xFFFFFFFF) throw new Error('当前对比总大小超过 ZIP 导出上限。');
+    if (offset + directorySize + 22 > 0xFFFFFFFF) throw new Error('音频总大小超过 ZIP 导出上限。');
     const end = new DataView(new ArrayBuffer(22));
     end.setUint32(0, 0x06054B50, true);
     end.setUint16(8, files.length, true);
@@ -6790,39 +6844,114 @@
     return new Blob([...local, ...directory, end.buffer], { type: 'application/zip' });
   }
 
-  exportButton.addEventListener('click', async () => {
-    const versions = currentVersions();
-    if (exporting || !versions.length) return;
+  async function audioBlob(version) {
+    if (version.file) return version.file;
+    const response = await fetch(version.url);
+    if (!response.ok) throw new Error(`无法读取 ${version.name}。`);
+    return response.blob();
+  }
+
+  function download(name, url) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function downloadBlob(name, blob) {
+    const url = URL.createObjectURL(blob);
+    download(name, url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async function exportComparisons(includeHistory) {
+    const entries = comparisonFiles(includeHistory);
+    if (exporting || !entries.length) return;
     exporting = true;
-    updateExportButton();
-    hideToast(exportStatus);
+    updateExportButtons();
+    showToast(exportStatus, '正在打包…', 0);
     try {
       const files = [];
-      for (const version of versions) {
-        let blob = version.file;
-        if (!blob) {
-          const response = await fetch(version.url);
-          if (!response.ok) throw new Error(`无法读取 ${version.name}。`);
-          blob = await response.blob();
-        }
-        files.push({ name: version.name, blob });
+      for (const { name, version } of entries) {
+        files.push({ name, blob: await audioBlob(version) });
       }
-      const url = URL.createObjectURL(await zipAudio(files));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = '当前对比音频.zip';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      showToast(exportStatus, `已打包 ${files.length} 条当前对比。`, 6000);
+      downloadBlob(includeHistory ? '对比音频（含历史版本）.zip' : '当前对比音频.zip', await zipAudio(files));
+      showToast(exportStatus, `已打包 ${files.length} 个对比音频文件。`);
     } catch (error) {
-      showToast(exportStatus, error.message || '导出失败，请重试。', 6000);
+      showToast(exportStatus, error.message || '导出失败，请重试。');
     } finally {
       exporting = false;
-      updateExportButton();
+      updateExportButtons();
+    }
+  }
+
+  exportButton.addEventListener('click', () => exportComparisons(false));
+  exportWithHistoryButton.addEventListener('click', () => exportComparisons(true));
+
+  const audioMenu = document.getElementById('audio-menu');
+  const [exportAudioButton, deleteAudioButton] = audioMenu.querySelectorAll('button');
+  let menuTrigger;
+
+  function closeAudioMenu(restoreFocus = false) {
+    if (audioMenu.hidden) return;
+    audioMenu.hidden = true;
+    if (restoreFocus) menuTrigger?.focus({ preventScroll: true });
+    menuTrigger = null;
+    exportAudioButton.onclick = null;
+    deleteAudioButton.onclick = null;
+  }
+
+  function showAudioMenu(event, exportAudio, deleteAudio) {
+    if (event.target.closest('textarea, input')) return;
+    event.preventDefault();
+    closeAudioMenu();
+    const target = event.target.closest('button');
+    menuTrigger = target || event.currentTarget.querySelector('.play-btn');
+    deleteAudioButton.hidden = !deleteAudio;
+    exportAudioButton.onclick = async () => {
+      closeAudioMenu(true);
+      try {
+        await exportAudio();
+      } catch (error) {
+        showToast(exportStatus, error.message || '导出失败，请重试。');
+      }
+    };
+    deleteAudioButton.onclick = deleteAudio ? () => {
+      closeAudioMenu(true);
+      deleteAudio();
+    } : null;
+    audioMenu.hidden = false;
+    const bounds = (menuTrigger || event.currentTarget).getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    const x = keyboard ? bounds.left : event.clientX;
+    const y = keyboard ? bounds.bottom : event.clientY;
+    audioMenu.style.left = Math.max(0, Math.min(x, innerWidth - audioMenu.offsetWidth)) + 'px';
+    audioMenu.style.top = Math.max(0, Math.min(y, innerHeight - audioMenu.offsetHeight)) + 'px';
+    exportAudioButton.focus({ preventScroll: true });
+  }
+
+  function comparisonMenu(event, clip, version) {
+    if (restoring) return;
+    showAudioMenu(event,
+      async () => downloadBlob(version.name, await audioBlob(version)),
+      () => removeComparison(clip, version));
+  }
+
+  audioMenu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') event.preventDefault();
+      closeAudioMenu(true);
+    } else if (['ArrowDown', 'ArrowUp'].includes(event.key) && !deleteAudioButton.hidden) {
+      event.preventDefault();
+      (document.activeElement === exportAudioButton ? deleteAudioButton : exportAudioButton).focus();
     }
   });
+  document.addEventListener('pointerdown', event => {
+    if (!audioMenu.contains(event.target)) closeAudioMenu();
+  });
+  window.addEventListener('resize', () => closeAudioMenu());
 
   for (const type of ['dragover', 'drop']) {
     document.addEventListener(type, event => {
@@ -7045,6 +7174,9 @@
       <p class="comparison-message" role="status" hidden></p>`;
 
     if (it.file) {
+      card.querySelector('.track-ref').addEventListener('contextmenu', event => {
+        showAudioMenu(event, () => download(it.file.split('/').pop(), referenceUrl(it.file)));
+      });
       // 原声播放
       const refBtn = card.querySelector('.play-ref');
       preloadOnHoverOrFocus(refBtn, () => referenceUrl(it.file));
@@ -7078,6 +7210,11 @@
         });
       });
     }
+
+    card.querySelector('.track-cmp').addEventListener('contextmenu', event => {
+      const version = comparisons.get(it.clip)?.current;
+      if (version) comparisonMenu(event, it.clip, version);
+    });
 
     // 对比波形点击跳转播放
     const cmpWave = card.querySelector('.wave-cmp');
@@ -7137,6 +7274,7 @@
   }
 
   function render({ preservePlayback = false } = {}) {
+    closeAudioMenu();
     const shown = items.filter(matches);
     if (!preservePlayback || !shown.some(item => item.clip === playing?.clip)) stop();
     listEl.innerHTML = '';
