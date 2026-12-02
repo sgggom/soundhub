@@ -6048,10 +6048,17 @@
   }
 
   function stop() {
+    const wasComparison = playing?.kind === 'cmp';
     playing = null;
     player.pause();
-    if (player.currentTime > 0) player.currentTime = 0;
+    if (wasComparison) releaseComparisonSource();
+    else if (player.currentTime > 0) player.currentTime = 0;
     syncPlaying();
+  }
+
+  function releaseComparisonSource() {
+    player.removeAttribute('src');
+    player.load();
   }
 
   function hasSource(audio, url) {
@@ -6062,8 +6069,9 @@
     if (!hasSource(audio, url)) audio.src = url;
   }
 
-  function preloadOnHoverOrFocus(element, getUrl) {
+  function preloadOnHoverOrFocus(element, getUrl, { whilePlaying = true } = {}) {
     const prepare = () => {
+      if (playing && !whilePlaying) return;
       const url = getUrl();
       if (!url || hasSource(player, url)) return;
       if (playing) {
@@ -6087,9 +6095,11 @@
   }
 
   function play({ key, url, clip, kind, label, duration, loop = false, seekPct = null }) {
-    if (playing?.key !== key || playing.clip !== clip) {
+    const restartComparison = kind === 'cmp' && player.ended;
+    if (playing?.key !== key || playing.clip !== clip || restartComparison) {
       player.pause();
-      if (!hasSource(player, url) && hasSource(preloadedPlayer, url)) {
+      if (playing?.kind === 'cmp') releaseComparisonSource();
+      if (kind === 'ref' && !hasSource(player, url) && hasSource(preloadedPlayer, url)) {
         [player, preloadedPlayer] = [preloadedPlayer, player];
       }
       if (hasSource(player, url) && player.currentTime > 0) player.currentTime = 0;
@@ -6281,7 +6291,7 @@
     button.setAttribute('aria-label', ['试听对比', version.name, version.archivedAt].filter(Boolean).join(' '));
     button.setAttribute('aria-pressed', String(Boolean(playing && playing.key === 'cmp:' + version.url)));
     button.title = '播放 / 暂停对比';
-    preloadOnHoverOrFocus(button, () => version.url);
+    preloadOnHoverOrFocus(button, () => version.url, { whilePlaying: false });
     button.addEventListener('click', () => play({
       key: 'cmp:' + version.url,
       url: version.url,
@@ -6450,8 +6460,8 @@
     const state = localCurrent(clip, version, history);
     comparisons.set(clip, state);
     saveComparison(clip, state);
-    stop();
-    if (statusFilter !== 'all') render();
+    if (playing?.kind === 'cmp' && playing.clip === clip) stop();
+    if (statusFilter !== 'all') render({ preservePlayback: true });
     else refreshComparison(clip);
     updateProgress();
     updateExportButton();
@@ -6937,7 +6947,7 @@
 
     // 对比波形点击跳转播放
     const cmpWave = card.querySelector('.wave-cmp');
-    preloadOnHoverOrFocus(cmpWave, () => comparisons.get(it.clip)?.current?.url);
+    preloadOnHoverOrFocus(cmpWave, () => comparisons.get(it.clip)?.current?.url, { whilePlaying: false });
     cmpWave.addEventListener('click', e => {
       const version = comparisons.get(it.clip)?.current;
       if (!version) return;
@@ -6992,9 +7002,9 @@
     return card;
   }
 
-  function render() {
-    stop();
+  function render({ preservePlayback = false } = {}) {
     const shown = items.filter(matches);
+    if (!preservePlayback || !shown.some(item => item.clip === playing?.clip)) stop();
     listEl.innerHTML = '';
 
     allNavBtn.setAttribute('aria-pressed', String(activeGroup === null));
