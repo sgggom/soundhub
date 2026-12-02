@@ -157,10 +157,10 @@
     grid-column:-2;justify-self:end;
   }
   .comparison-wave-plot{
-    grid-column:2;min-width:0;height:var(--wave-height);
+    grid-column:2;min-width:0;height:var(--wave-height);position:relative;
     color:var(--comparison-accent);
   }
-  .comparison-wave-plot svg{display:block;width:100%;height:100%}
+  .comparison-wave-shape,.comparison-wave-shape svg{display:block;width:100%;height:100%}
   .comparison[data-state].is-dragging{background:#EEE1FC;outline:2px dashed var(--green);outline-offset:-3px}
   .comparison-toggle{
     padding:4px 0;border:0;background:none;color:var(--green);
@@ -309,7 +309,8 @@
     position:absolute;top:-2px;bottom:-2px;width:1px;
     background:var(--amber);opacity:0;pointer-events:none;
   }
-  .playing .cursor{opacity:.9}
+  .playing .cursor,.comparison-wave-plot.is-playing .cursor{opacity:.9}
+  .comparison-wave-plot .cursor{left:0}
 
   .empty{
     padding:60px 0;text-align:center;color:var(--ink-3);
@@ -5264,6 +5265,8 @@
   const audioExtensions = /\.(aac|aif|aiff|caf|flac|m4a|mp3|mp4|oga|ogg|opus|wav|wave|webm|wma)$/i;
   const audioSizeLimit = 100 * 1024 * 1024;
   let playingComparison = null;
+  let comparisonFrame = null;
+  let comparisonCursors = [];
   let restoring = true;
   let comparisonDB;
   let pendingSaves = 0;
@@ -5367,14 +5370,30 @@
     if (!playingComparison) return;
     comparisonAudio.pause();
     playingComparison = null;
-    syncComparisonButtons();
+    if (comparisonFrame !== null) cancelAnimationFrame(comparisonFrame);
+    comparisonFrame = null;
+    syncComparisonPlayback();
   }
 
-  function syncComparisonButtons() {
+  function syncComparisonPlayback() {
     document.querySelectorAll('.comparison-play').forEach(button => {
-      const active = button.dataset.url === playingComparison;
-      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-pressed', String(button.dataset.url === playingComparison));
     });
+    comparisonCursors = [];
+    document.querySelectorAll('.comparison-wave-plot').forEach(wave => {
+      const active = wave.dataset.url === playingComparison;
+      wave.classList.toggle('is-playing', active);
+      if (active) comparisonCursors.push(wave.querySelector('.cursor'));
+    });
+  }
+
+  function tickComparison() {
+    const duration = comparisonAudio.duration;
+    const progress = Number.isFinite(duration) && duration > 0
+      ? Math.min(100, 100 * comparisonAudio.currentTime / duration)
+      : 0;
+    for (const cursor of comparisonCursors) cursor.style.left = progress + '%';
+    comparisonFrame = requestAnimationFrame(tickComparison);
   }
 
   function refreshComparison(clip) {
@@ -5394,7 +5413,8 @@
     bgmStop();
     playingComparison = version.url;
     comparisonAudio.src = version.url;
-    syncComparisonButtons();
+    syncComparisonPlayback();
+    if (comparisonCursors.length) tickComparison();
     comparisonAudio.play().catch(error => {
       if (playingComparison !== version.url || error.name === 'AbortError') return;
       stopComparison();
@@ -5460,13 +5480,14 @@
     wave.hidden = !version;
     if (!version || wave.dataset.url === version.url) return;
     wave.dataset.url = version.url;
-    wave.textContent = '正在生成对比波形…';
+    const shape = wave.querySelector('.comparison-wave-shape');
+    shape.textContent = '正在生成对比波形…';
     comparisonPeaks(version).then(peaks => {
       if (wave.dataset.url !== version.url) return;
       if (peaks) {
-        wave.innerHTML = waveSVG(peaks, 640, 28, 'currentColor');
+        shape.innerHTML = waveSVG(peaks, 640, 28, 'currentColor');
       } else {
-        wave.textContent = '此音频格式无法生成波形';
+        shape.textContent = '此音频格式无法生成波形';
       }
     });
   }
@@ -5845,7 +5866,10 @@
         <span class="comparison-badge" hidden></span>
         <div class="comparison-current" hidden></div>
       </div>
-      <div class="comparison-wave-plot" role="img" aria-label="当前对比音频波形" hidden></div>
+      <div class="comparison-wave-plot" role="img" aria-label="当前对比音频波形" hidden>
+        <div class="comparison-wave-shape"></div>
+        <div class="cursor" aria-hidden="true"></div>
+      </div>
       <span class="comparison-current-play" hidden></span>
       <div class="comparison-actions">
         <button class="comparison-drop" type="button">拖入音频或点击选择</button>
