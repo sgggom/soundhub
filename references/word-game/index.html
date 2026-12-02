@@ -560,11 +560,12 @@
     font-size:12px;
     color:var(--text-2);
   }
-  .comparison-note-slot{grid-column:1 / -1}
+  .comparison-note-slot{min-width:0}
   .comparison-version .comparison-note{flex:1 0 100%}
   .comparison-note > span:first-child{padding-top:5px}
   .comparison-note textarea{
     width:100%;
+    min-width:0;
     min-height:28px;
     padding:4px 7px;
     border:1px solid var(--border-strong);
@@ -595,12 +596,17 @@
     padding:8px 10px;
   }
   .track{
+    --track-label-width:34px;
     display:grid;
-    grid-template-columns:28px 34px minmax(0, 1fr);
+    grid-template-columns:28px var(--track-label-width) minmax(0, 1fr);
     gap:8px;
     align-items:center;
     min-width:0;
   }
+  .tracks.has-comparison .track{
+    grid-template-columns:minmax(102px, .65fr) 28px var(--track-label-width) minmax(0, 1fr);
+  }
+  .tracks.has-comparison .track-ref .play-ref{grid-column:2}
   .play-btn{
     width:28px;
     height:28px;
@@ -1038,7 +1044,7 @@
     .btn-full{display:none}
     .btn-short{display:inline}
     .overview{padding:10px 12px}
-    .track{grid-template-columns:28px 30px minmax(0, 1fr);gap:6px}
+    .track{--track-label-width:30px;gap:6px}
   }
 </style>
 </head>
@@ -6427,6 +6433,7 @@
     updateComparisonWave(card, state?.current);
     const noteSlot = card.querySelector('.comparison-note-slot');
     const noteId = state?.current?.noteId;
+    card.querySelector('.tracks').classList.toggle('has-comparison', hasCurrent);
     noteSlot.hidden = !hasCurrent;
     if (noteId && noteSlot.dataset.version !== noteId) {
       migrateCardNote(clip, state.current);
@@ -6987,6 +6994,7 @@
         </div>
 
         <div class="track track-cmp">
+          <div class="comparison-note-slot" hidden></div>
           <span class="play-placeholder" aria-hidden="true"></span>
           <span class="cmp-play-slot" hidden></span>
           <span class="track-tag">对比</span>
@@ -6995,7 +7003,6 @@
             <div class="wave-shape"></div>
             <div class="cursor" aria-hidden="true"></div>
           </div>
-          <div class="comparison-note-slot" hidden></div>
         </div>
       </div>
 
